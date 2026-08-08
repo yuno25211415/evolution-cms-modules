@@ -182,11 +182,16 @@ function createTreeHTML($docIds) {
 					padding: 5px;
 				}
 
+				/* 無効化 */
 				input:disabled {
 					border: 1px solid #999;
 					padding: 5px;
 					background-color: #f5f5f5;
 					color: #999;
+
+					+ label {
+						color: #999;
+					}
 				}
 			}
 		}
@@ -300,15 +305,16 @@ function createTreeHTML($docIds) {
 	<script>
 		(() => {
 			window.addEventListener('DOMContentLoaded', () => {
-				const modeFieldElems     = document.querySelectorAll('[name="mode"]');
-				const docFieldElem       = document.querySelector('[name="documents"]');
-				const treeDocFieldElems  = document.querySelectorAll('[name^="tree-documents"]');
-				const rootFieldElem      = document.querySelector('[name="root"]');
-				const ignore0FieldElem   = document.querySelector('[name="ignore-zero"]');
-				const withImageFieldElem = document.querySelector('[name="with-image"]');
-				const withFilesFieldElem = document.querySelector('[name="with-other-files"]');
-				const exportBtnElem      = document.querySelector('.export');
-				const processingElem     = document.querySelector('.processing');
+				const modeFieldElems      = document.querySelectorAll('[name="mode"]');
+				const docFieldElem        = document.querySelector('[name="documents"]');
+				const treeDocFieldElems   = document.querySelectorAll('[name^="tree-documents"]');
+				const withErrDocFieldElem = document.querySelector('[name="with-error-doc"]');
+				const rootFieldElem       = document.querySelector('[name="root"]');
+				const ignore0FieldElem    = document.querySelector('[name="ignore-zero"]');
+				const withImageFieldElem  = document.querySelector('[name="with-image"]');
+				const withFilesFieldElem  = document.querySelector('[name="with-other-files"]');
+				const exportBtnElem       = document.querySelector('.export');
+				const processingElem      = document.querySelector('.processing');
 
 				let dlId = -1;
 
@@ -407,15 +413,19 @@ function createTreeHTML($docIds) {
 					elem.addEventListener('change', event => {
 						if (event.target.value === 'all' && event.target.checked) {
 							docFieldElem.disabled = true;
+							withErrDocFieldElem.disabled = false;
 							treeDocFieldElems.forEach(elem => elem.disabled = true);
 						} else if (event.target.value === 'tree' && event.target.checked) {
 							docFieldElem.disabled = true;
+							withErrDocFieldElem.disabled = true;
 							treeDocFieldElems.forEach(elem => elem.disabled = false);
-						} else if (event.target.value === 'select' && !event.target.checked) {
-							docFieldElem.disabled = true;
+						} else if (event.target.value === 'select' && event.target.checked) {
+							docFieldElem.disabled = false;
+							withErrDocFieldElem.disabled = true;
 							treeDocFieldElems.forEach(elem => elem.disabled = true);
 						} else {
-							docFieldElem.disabled = false;
+							docFieldElem.disabled = true;
+							withErrDocFieldElem.disabled = true;
 							treeDocFieldElems.forEach(elem => elem.disabled = true);
 						}
 					});
@@ -485,6 +495,10 @@ function createTreeHTML($docIds) {
 							return;
 						}
 
+						if (withErrDocFieldElem.checked) {
+							url.searchParams.set('with-error-doc', 1);
+						}
+
 						if (rootFieldElem.checked) {
 							url.searchParams.set('root', 1);
 						}
@@ -523,6 +537,9 @@ function createTreeHTML($docIds) {
 				reloadExplortList();
 			});
 
+			/**
+			 * 高さを合わせる
+			 */
 			window.addEventListener('DOMContentLoaded', () => {
 				const optionsAreaElem = document.querySelector('.options');
 				const treeAreaElem    = document.querySelector('.tree');
@@ -568,21 +585,25 @@ function createTreeHTML($docIds) {
 					<?php } ?>
 				</ul>
 			</dd>
+			<dt>エラー用リソース</dt>
+			<dd><input type="checkbox" name="with-error-doc" value="1" id="field-with-error-doc"><label for="field-with-error-doc">含める</label>
+				<p class="note">※ 404と401のリソースを出力に含めるかどうか。</p>
+			</dd>
 			<dt>ルートディレクトリ</dt>
 			<dd>
 				<input type="checkbox" name="root" value="1" id="field-root" checked><label for="field-root" popovertarget="popover-root">有効</label>
-				<p class="note">※ Evolution CMSのインストールディレクトリがルート以外のサブディレクトリの場合、サブディレクトリを除いてルートとみなした状態で出力するかどうか。<br>
+				<p class="note">※ Evolution CMSのインストールディレクトリがサブディレクトリの場合、サブディレクトリを除いてルートとみなした状態で出力するかどうか。<br>
 				　 例：/develop/　→　/</p>
 			</dd>
 			<dt>空のリソース</dt>
 			<dd><input type="checkbox" name="ignore-zero" value="1" id="field-ignore-zero" checked><label for="field-ignore-zero">出力しない</label>
-				<p class="note">※ URLでアクセスした際にレスポンスボディが空の場合、出力から除外するかどうか。</p></dd>
+				<p class="note">※ 出力するリソースのHTMLが空の場合に、出力から除外するかどうか。</p></dd>
 			<dt>画像ファイル</dt>
-			<dd><input type="checkbox" name="with-image" value="1" id="field-with-image"><label for="field-with-image">画像ファイルを含める</label>
+			<dd><input type="checkbox" name="with-image" value="1" id="field-with-image"><label for="field-with-image">含める</label>
 				<p class="note">※ 出力リソースに関係なくすべての画像（assets/images配下）を含める。</p>
 			</dd>
 			<dt>その他ファイル</dt>
-			<dd><input type="checkbox" name="with-other-files" value="1" id="field-with-other-files"><label for="field-with-other-files">その他ファイルを含める</label>
+			<dd><input type="checkbox" name="with-other-files" value="1" id="field-with-other-files"><label for="field-with-other-files">含める</label>
 				<p class="note">※ 出力リソースに関係なくすべての画像以外のファイル（assets/files配下）を含める。</p>
 			</dd>
 		</dl>

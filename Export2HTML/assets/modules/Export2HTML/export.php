@@ -6,8 +6,13 @@ $id        = time();
 $tmpDir    = $moduleDir.'tmp/'.$id;
 $assetsDir = evo()->getConfig('rb_base_dir');
 
+$siteStartDocId        = evo()->getConfig('site_start');
+$errorPageDocId        = evo()->getConfig('error_page');
+$unauthorizedPageDocId = evo()->getConfig('unauthorized_page');
+
+ini_set('max_execution_time', 300);
+
 require_once $moduleDir.'functions.php';
-require_once $moduleDir.'curl.php';
 
 $resultData = [
 	'id'      => $id,
@@ -18,6 +23,7 @@ $resultData = [
 
 $docIds = [];
 
+$withErrDoc = isset($_GET['with-error-doc']) && $_GET['with-error-doc'] == 1;
 $isRoot     = isset($_GET['root']) && $_GET['root'] == 1;
 $ignoreZero = isset($_GET['ignore-zero']) && $_GET['ignore-zero'] == 1;
 $withImgs   = isset($_GET['with-images']) && $_GET['with-images'] == 1;
@@ -56,6 +62,15 @@ if ($mode === 'all') {
 }
 
 foreach ($docIds as $docId) {
+	// エラー用リソースを除外
+	if (!$withErrDoc) {
+		if ($docId == $errorPageDocId && $errorPageDocId != $siteStartDocId) {
+			continue;
+		} else if ($docId == $unauthorizedPageDocId && $unauthorizedPageDocId != $siteStartDocId) {
+			continue;
+		}
+	}
+
 	$path = evo()->makeURL($docId);
 
 	if ($isRoot) {
@@ -69,28 +84,34 @@ foreach ($docIds as $docId) {
 	}
 
 	$fullPath = preg_replace('/\/$/', '/index'.$modx->config['friendly_url_suffix'], $path);
-	$url      = evo()->makeURL($docId, '', '', 'full');
 
-	$res = curl_single($url, [
-		'userAgent' => isset($_SERVER['HTTP_USER_AGENT']) && !empty($_SERVER['HTTP_USER_AGENT']) ?
-			$_SERVER['HTTP_USER_AGENT'] :
-			'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36'
-	]);
+	if (!evo()->getDocument($docId)) continue;
+
+	$docInfo = evo()->getDocumentObject('id', $docId);
+
+	$modx->documentIdentifier = $docId;
+	$modx->documentObject = $docInfo;
+
+	if ($docInfo['template'] == 0) {
+		$tmplCode = '[*content*]';
+	} else {
+		$tmplCode = TemplateProcessor::getTemplateCodeFromDB($docInfo['template']);
+	}
+
+	$output = $modx->parseDocumentSource($tmplCode);
+	$output = $modx->cleanUpMODXTags($output);
+	$output = $modx->rewriteUrls($output);
 
 	// evo()->addLog('ページ: '.$docId, [
 	// 	'path'     => $path,
 	// 	'fullPath' => $fullPath,
-	// 	'url'      => $url,
-	// 	'response' => $res,
-	// 	'outout'   => evo()->outputContent()
+	// 	'url'      => htmlspecialchars($output)
 	// ]);
 
-	if (isset($res['response_body'])) {
-		if (!$ignoreZero || $res['download_content_length'] > 0 || ($res['download_content_length'] == -1 && $res['size_download'] > 0)) {
-			mkdir(dirname($fullPath), 0777, true);
-			file_put_contents($fullPath, $res['response_body']);
-		}
-	}
+	if ($ignoreZero && empty($output)) continue;
+
+	mkdir(dirname($fullPath), 0777, true);
+	file_put_contents($fullPath, $output);
 
 	$resultData['urls'][$docId] = $url;
 }
@@ -109,7 +130,7 @@ if ($withImgs) {
 	// evo()->addLog('画像ファイル', $copyResults);
 }
 
-// その他のファイルを含める
+// 画像ファイルを含める
 if ($withFiles) {
 	$copyResults = [];
 
