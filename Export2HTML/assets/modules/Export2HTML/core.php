@@ -2,10 +2,44 @@
 $moduleDir = str_replace('\\', '/', dirname(__FILE__)).'/';
 
 // HTMLへ出力
-if (isset($_GET['mode'])) require_once $moduleDir.'export.php';
+if (isset($_GET['mode'])) {
+	require_once $moduleDir.'export.php';
+	exit;
+}
 
 // ダウンロード
-if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
+if (isset($_GET['dl'])) {
+	require_once $moduleDir.'download.php';
+	exit;
+}
+
+// 書き出しデータの一覧取得
+if (isset($_GET['list'])) {
+	require_once $moduleDir.'get-export-list.php';
+	exit;
+}
+
+$docIds = evo()->getChildIds(0);
+
+function createTreeHTML($docIds) {
+	$html = '';
+
+	foreach ($docIds as $docId) {
+		$id       = 'field-tree-documents-'.sprintf('%04d', $docId);
+		$title    = evo()->getDocument($docId, 'pagetitle')['pagetitle'];
+		$parentCount = count(evo()->getParentIds($docId)) + 1;
+
+		if ($docId == evo()->getConfig('site_start')) $parentCount = 0;
+
+		$classes = [];
+		if ($parentCount > 0) $classes[] = 'indent-'.$parentCount;
+		$class = count($classes) > 0 ? ' class="'.implode(' ', $classes).'"' : '';
+
+		$html .= '<li'.$class.'><input type="checkbox" name="tree-documents[]" value="'.$docId.'" id="'.$id.'"><label for="'.$id.'"> '.$title.'('.$docId.')</label></li>';
+	}
+
+	return '<div class="tree"><ul>'.$html.'</ul></div>';
+}
 ?>
 <!DOCTYPE html>
 <html lang="ja">
@@ -14,15 +48,132 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>HTMLへ書き出し</title>
 	<style>
-		/* フィールド */
-		.fields {
-			margin: 20px 0 0;
+		body {
+			margin: 20px;
+		}
+
+		h1 {
+			margin-top: 0;
+		}
+
+		h2 {
+			margin-top: 0;
+		}
+
+		section {
+			margin-top: 50px;
+
+			&:first-of-type {
+				margin-top: 0;
+			}
+		}
+
+		button {
+			border: 1px solid #666;
+			padding: 0.4em 1em;
+			background-color: #f5f5f5;
+			cursor: pointer;
+
+			&:disabled {
+				border: 1px solid #999;
+				background-color: #eee;
+				color: #999;
+				cursor: default;
+				opacity: 0.5;
+			}
+
+			&:not(:disabled):hover {
+				border: 1px solid #1976d2;
+				background-color: #edf5fd;
+				color: #0a4886;
+			}
+		}
+
+		.global-settings {
+			border-collapse: collapse;
+			border-spacing: 0;
+
+			:where(th, td) {
+				border: 1px solid #ccc;
+				padding: 10px;
+			}
+
+			th {
+				background-color: #eee;
+			}
+
+			td {
+				background-color: #fff;
+			}
+		}
+
+		.notes {
+			margin: 0;
 			padding: 0;
-			list-style: none;
+			font-size: 80%;
 
 			li {
-				&:nth-child(n + 2) {
-					margin-top: 0.5em;
+				margin: 0;
+				padding: 0;
+				list-style: none;
+			}
+		}
+
+		#options {
+			display: grid;
+			grid-template: "heading heading" "field-options field-tree" / auto 1fr;
+			align-items: start;
+			gap: 0 20px;
+
+			h2 {
+				grid-area: heading;
+			}
+
+			.options {
+				grid-area: field-options;
+			}
+
+			.tree {
+				grid-area: field-tree;
+			}
+		}
+
+		/* フィールド */
+		.options {
+			display: grid;
+			grid-template-columns: auto 1fr;
+			margin: 0;
+			border: 1px solid #ccc;
+			width: fit-content;
+			max-width: 100%;
+
+			:is(dt, dd) {
+				padding: 10px;
+
+				&:nth-of-type(n + 2) {
+					border-top: 1px solid #ccc;
+				}
+			}
+
+			dt {
+				background-color: #eee;
+				font-weight: bold;
+			}
+
+			dd {
+				margin: 0;
+				background-color: #fff;
+
+				/* ラジオボタン */
+				.radio-buttons {
+					padding: 0;
+					list-style: none;
+
+					li {
+						&:nth-child(n + 2) {
+							margin-top: 5px;
+						}
+					}
 				}
 
 				input:not([type]) {
@@ -40,25 +191,66 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 			}
 		}
 
+		/* ツリー */
+		.tree {
+			overflow-y: scroll;
+			box-sizing: border-box;
+			padding: 0 10px;
+
+			ul {
+				margin: 0;
+				padding: 0;
+				list-style: none;
+
+				li {
+					--indent: 0;
+					margin: 0 0 0 calc(var(--indent) * 1em);
+
+					&.indent-1 {
+						--indent: 1;
+					}
+
+					&.indent-2 {
+						--indent: 2;
+					}
+
+					&.indent-3 {
+						--indent: 3;
+					}
+
+					&.indent-4 {
+						--indent: 4;
+					}
+
+					&.indent-5 {
+						--indent: 5;
+					}
+
+					input:disabled {
+						& + label {
+							opacity: 0.3;
+						}
+					}
+				}
+			}
+		}
+
+		/* 補足テキスト */
+		.note {
+			margin: 0.5em 0 0;
+			font-size: 0.8rem;
+			color: #777;
+		}
+
 		/* ボタン */
 		.buttons {
 			display: flex;
 			gap: 10px;
-			margin-top: 20px;
+			margin: 20px 0 0;
+			background-color: rgba(236, 240, 241, 0.7);
 
 			button {
-				border: 1px solid #666;
-				padding: 0.5em 1em;
-				background-color: #f5f5f5;
-				cursor: pointer;
-
-				&:disabled {
-					border: 1px solid #999;
-					background-color: #eee;
-					color: #999;
-					cursor: default;
-					opacity: 0.5;
-				}
+				padding-block: 0.5em;
 			}
 		}
 
@@ -76,28 +268,155 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 				display: none;
 			}
 		}
+
+		/* 書き出し一覧 */
+		.export-list {
+			&:empty {
+				&::before {
+					content: "アーカイブは1つもありません。";
+				}
+			}
+
+			ul {
+				display: inline-grid;
+				grid-template-columns: 1fr auto;
+				gap: 10px 20px;
+				margin: 0;
+				padding: 0;
+
+				li {
+					display: grid;
+					grid-template-columns: subgrid;
+					grid-column: span 2;
+					align-items: center;
+
+					p {
+						margin: 0;
+					}
+				}
+			}
+		}
 	</style>
 	<script>
 		(() => {
 			window.addEventListener('DOMContentLoaded', () => {
-				const modeFieldElems   = document.querySelectorAll('[name="mode"]');
-				const docFieldElem     = document.querySelector('[name="documents"]');
-				const rootFieldElem    = document.querySelector('[name="root"]');
-				const ignore0FieldElem = document.querySelector('[name="ignore-zero"]');
-				const exportBtnElem    = document.querySelector('.export');
-				const dlBtnElem        = document.querySelector('.download');
-				const processingElem   = document.querySelector('.processing');
+				const modeFieldElems     = document.querySelectorAll('[name="mode"]');
+				const docFieldElem       = document.querySelector('[name="documents"]');
+				const treeDocFieldElems  = document.querySelectorAll('[name^="tree-documents"]');
+				const rootFieldElem      = document.querySelector('[name="root"]');
+				const ignore0FieldElem   = document.querySelector('[name="ignore-zero"]');
+				const withImageFieldElem = document.querySelector('[name="with-image"]');
+				const withFilesFieldElem = document.querySelector('[name="with-other-files"]');
+				const exportBtnElem      = document.querySelector('.export');
+				const processingElem     = document.querySelector('.processing');
 
 				let dlId = -1;
+
+				/**
+				 * 書き出した内容の一覧を更新
+				 */
+				const reloadExplortList = () => {
+					const exportListElem = document.querySelector('.export-list');
+
+					exportListElem.classList.add('processing');
+
+					const url = new URL(location.href);
+					url.searchParams.set('list', 1);
+
+					fetch(url.toString()).then(res => res.json()).then(data => {
+						exportListElem.innerHTML = '';
+
+						if (data.length) {
+							data.sort((a, b) =>  a < b ? 1 : (a > b ? -1 : 0));
+
+							const listElem = document.createElement('ul');
+							const datetime = new Date();
+
+							data.forEach(dirName => {
+								const itemElem = document.createElement('li');
+								const dateElem = document.createElement('p');
+								const dlBtnElem = document.createElement('button');
+
+								datetime.setTime(Number(dirName + '000'));
+
+								dateElem.textContent = toDate(datetime);
+
+								dlBtnElem.setAttribute('type', 'button');
+								dlBtnElem.value = dirName;
+								dlBtnElem.textContent = 'ダウンロード';
+
+								dlBtnElem.addEventListener('click', event => {
+									 execDownload(event.target.value);
+								});
+
+								itemElem.appendChild(dateElem);
+								itemElem.appendChild(dlBtnElem);
+								listElem.appendChild(itemElem);
+							});
+
+							exportListElem.insertAdjacentElement('afterbegin', listElem);
+						}
+
+						exportListElem.classList.remove('processing');
+					}).catch(() => {
+						exportListElem.classList.remove('processing');
+					});
+				};
+
+				const toDate = dateObj => {
+					let dateYear    = dateObj.getFullYear();
+					let dateMonth   = dateObj.getMonth() + 1;
+					let dateDay     = dateObj.getDate();
+					let timeHour    = dateObj.getHours();
+					let timeMinutes = dateObj.getMinutes();
+					let timeSeconds = dateObj.getSeconds();
+					let result      = '';
+
+					// if (dateMonth < 10)   dateMonth   = '0' + dateMonth;
+					// if (dateDay < 10)     dateDay     = '0' + dateDay;
+					if (timeHour < 10)    timeHour    = '0' + timeHour;
+					if (timeMinutes < 10) timeMinutes = '0' + timeMinutes;
+					if (timeSeconds < 10) timeSeconds = '0' + timeSeconds;
+
+					result  = dateYear + '年' + dateMonth + '月' + dateDay + '日' + ' ';
+					result += timeHour + '時' + timeMinutes + '分' + timeSeconds + '秒';
+
+					return result;
+				};
+
+				const execDownload = target => {
+					const url = new URL(location.href);
+
+					url.searchParams.set('dl', target);
+
+					return fetch(url.toString()).then(res => res.blob()).then(blob => {
+						const pattern     = /^.*name="([^"]+)".*$/;
+						const contentType = blob.type;
+						const filename    = contentType.match(pattern) ? contentType.replace(pattern, '$1') : '';
+
+						const anchorElem = document.createElement('a');
+						anchorElem.href = URL.createObjectURL(blob);
+						anchorElem.download = filename ? filename : target + '.zip';
+						anchorElem.click();
+
+						return true;
+					});
+				};
 
 				modeFieldElems.forEach(elem => {
 					elem.addEventListener('change', event => {
 						if (event.target.value === 'all' && event.target.checked) {
 							docFieldElem.disabled = true;
+							treeDocFieldElems.forEach(elem => elem.disabled = true);
+						} else if (event.target.value === 'tree' && event.target.checked) {
+							docFieldElem.disabled = true;
+							treeDocFieldElems.forEach(elem => elem.disabled = false);
 						} else if (event.target.value === 'select' && !event.target.checked) {
 							docFieldElem.disabled = true;
+							treeDocFieldElems.forEach(elem => elem.disabled = true);
 						} else {
 							docFieldElem.disabled = false;
+							treeDocFieldElems.forEach(elem => elem.disabled = true);
 						}
 					});
 
@@ -116,6 +435,16 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 								message = '書き出す対象となるリソースIDを指定してください。';
 								return true;
 							}
+						} else if (elem.value === 'tree' && elem.checked) {
+							let docIds = [];
+							treeDocFieldElems.forEach(elem => {
+								if (elem.checked) docIds.push(elem.value);
+							});
+							if (!docIds.length) {
+								isError = true;
+								message = '書き出す対象となるリソースIDを指定してください。';
+								return true;
+							}
 						}
 					});
 
@@ -128,15 +457,26 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 						const url = new URL(location.href);
 
 						dlId = -1;
-						dlBtnElem.disabled = true;
 						exportBtnElem.disabled = true;
 						processingElem.classList.remove('hide');
 
 						modeFieldElems.forEach(elem => {
 							if (elem.checked) url.searchParams.set('mode', elem.value);
 
+							// 特定のリソース
 							if (elem.value === 'select' && elem.checked) {
 								url.searchParams.set('documents', docFieldElem.value);
+							}
+
+							// ツリー
+							if (elem.value === 'tree' && elem.checked) {
+								let docIds = [];
+
+								treeDocFieldElems.forEach(elem => {
+									if (elem.checked) docIds.push(elem.value);
+								});
+
+								url.searchParams.set('documents', docIds.join(','));
 							}
 						});
 
@@ -153,6 +493,14 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 							url.searchParams.set('ignore-zero', 1);
 						}
 
+						if (withImageFieldElem.checked) {
+							url.searchParams.set('with-images', 1);
+						}
+
+						if (withFilesFieldElem.checked) {
+							url.searchParams.set('with-files', 1);
+						}
+
 						fetch(url.toString()).then(res => res.json()).then(res => {
 							exportBtnElem.disabled = false;
 							processingElem.classList.add('hide');
@@ -161,39 +509,25 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 								alert(res.message);
 							} else {
 								dlId = res.id;
-								dlBtnElem.disabled = false;
+
+								reloadExplortList();
 
 								if (confirm('HTMLへの書き出しが完了しました。ダウンロードしますか？')) {
-									dlBtnElem.dispatchEvent(new Event('click'));
+									execDownload(dlId);
 								}
 							}
 						});
 					}
 				});
 
-				// ダウンロードボタンを押した時
-				dlBtnElem.addEventListener('click', () => {
-					dlBtnElem.disabled = true;
+				reloadExplortList();
+			});
 
-					const url = new URL(location.href);
+			window.addEventListener('DOMContentLoaded', () => {
+				const optionsAreaElem = document.querySelector('.options');
+				const treeAreaElem    = document.querySelector('.tree');
 
-					url.searchParams.set('dl', dlId);
-
-					fetch(url.toString()).then(res => res.blob()).then(blob => {
-						const pattern     = /^.*name="([^"]+)".*$/;
-						const contentType = blob.type;
-						const filename    = contentType.match(pattern) ? contentType.replace(pattern, '$1') : '';
-
-						dlBtnElem.disabled = false;
-
-						const anchorElem = document.createElement('a');
-						anchorElem.href = URL.createObjectURL(blob);
-						anchorElem.download = filename ? filename : dlId + '.zip';
-						anchorElem.click();
-					});
-				});
-
-				dlBtnElem.disabled = true;
+				if (treeAreaElem) treeAreaElem.style.height = optionsAreaElem.clientHeight + 'px';
 			});
 		})();
 	</script>
@@ -201,27 +535,68 @@ if (isset($_GET['dl'])) require_once $moduleDir.'download.php';
 <body>
 	<h1>HTMLへ書き出し</h1>
 
-	<ul class="fields">
-		<li><input type="radio" name="mode" value="all" id="field-mode-all" checked><label for="field-mode-all">すべてのリソース</label> / <input type="radio" name="mode" value="select" id="field-mode-select"><label for="field-mode-select" popovertarget="popover-resource">リソースを指定</label>：<input name="documents" required>
-			<div id="popover-resource" popover="hint">
-				リソースIDを指定する。<br>
-				複数指定したい場合はカンマ区切りで指定する。
-			</div>
-		</li>
-		<li><input type="checkbox" name="root" value="1" id="field-root" checked><label for="field-root" popovertarget="popover-root">ホームディレクトリとみなす</label>
-			<div id="popover-root" popover="hint">
-				Evolution CMSのインストールディレクトリがルート以外のサブディレクトリの場合、サブディレクトリを除いてルートとみなした状態で出力するかどうか。
-			</div>
-		</li>
-		<li><input type="checkbox" name="ignore-zero" value="1" id="field-ignore-zero" checked><label for="field-ignore-zero">空のリソースは出力しない</label></li>
-		<li><input type="checkbox" name="with-image" value="1" id="field-with-image"><label for="field-with-image">画像ファイルを含める</label>（未実装）</li>
-		<li><input type="checkbox" name="with-other-files" value="1" id="field-with-other-files"><label for="field-with-other-files">その他ファイルを含める</label>（未実装）</li>
-	</ul>
+	<section>
+		<h2>グローバル設定</h2>
+		<table class="global-settings">
+			<tbody>
+				<tr>
+					<th>コンテナ属性をフォルダとして</th>
+					<td><?php echo evo()->getConfig('make_folders') ? 'みなす' : 'みなさない'; ?><br>
+						<ul class="notes">
+							<li>※ グローバル設定の「フレンドリーURL」にある「ディレクトリ表現」の内容</li>
+						</ul>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</section>
+
+	<section id="options">
+		<h2>オプション</h2>
+		<dl class="options">
+			<dt>出力リソース</dt>
+			<dd>
+				<ul class="radio-buttons">
+					<li><input type="radio" name="mode" value="all" id="field-mode-all" checked><label for="field-mode-all">すべてのリソース</label></li>
+					<li><input type="radio" name="mode" value="select" id="field-mode-select"><label for="field-mode-select">リソースを指定</label>：<input name="documents" required>
+						<p class="note">
+							※ 「リソースを指定」 ... リソースIDを指定する。<br>
+							　 複数指定したい場合はカンマ区切りで指定する。</p>
+					</li>
+					<?php if ($optExportTree == '有効') { ?>
+					<li><input type="radio" name="mode" value="tree" id="field-mode-tree"><label for="field-mode-tree">ツリーから選択</label></li>
+					<?php } ?>
+				</ul>
+			</dd>
+			<dt>ルートディレクトリ</dt>
+			<dd>
+				<input type="checkbox" name="root" value="1" id="field-root" checked><label for="field-root" popovertarget="popover-root">有効</label>
+				<p class="note">※ Evolution CMSのインストールディレクトリがルート以外のサブディレクトリの場合、サブディレクトリを除いてルートとみなした状態で出力するかどうか。<br>
+				　 例：/develop/　→　/</p>
+			</dd>
+			<dt>空のリソース</dt>
+			<dd><input type="checkbox" name="ignore-zero" value="1" id="field-ignore-zero" checked><label for="field-ignore-zero">出力しない</label>
+				<p class="note">※ URLでアクセスした際にレスポンスボディが空の場合、出力から除外するかどうか。</p></dd>
+			<dt>画像ファイル</dt>
+			<dd><input type="checkbox" name="with-image" value="1" id="field-with-image"><label for="field-with-image">画像ファイルを含める</label>
+				<p class="note">※ 出力リソースに関係なくすべての画像（assets/images配下）を含める。</p>
+			</dd>
+			<dt>その他ファイル</dt>
+			<dd><input type="checkbox" name="with-other-files" value="1" id="field-with-other-files"><label for="field-with-other-files">その他ファイルを含める</label>
+				<p class="note">※ 出力リソースに関係なくすべての画像以外のファイル（assets/files配下）を含める。</p>
+			</dd>
+		</dl>
+		<? if ($optExportTree == '有効') { echo createTreeHTML($docIds); } ?>
+	</section>
 
 	<div class="buttons">
 		<button type="button" class="export">書き出し</button>
-		<button type="button" class="download">ダウンロード</button>
 	</div>
+
+	<section>
+		<h2>書き出し一覧</h2>
+		<div class="export-list"></div>
+	</section>
 
 	<div class="processing hide">
 		<p>書き出し中です。そのままでしばらくお待ちください。</p>
