@@ -6,10 +6,12 @@ if (!function_exists('copyDir')) {
 	 * @param string $dest 複製先のディレクトリ
 	 * @param array $excludes 除外するファイル（正規表現で指定）
 	 * @param array $results 複製先のディレクトリ
-	 * @return boolean 複製に成功したかどうか
+	 * @return array 複製したファイルの情報
 	 */
-	function copyDir($src, $dest, $excludes = [], &$results = []) {
-		if (!is_dir($src)) return false;
+	function copyDir($src, $dest, $excludes = []) {
+		if (!is_dir($src)) return [];
+
+		$results = [];
 
 		$dest = preg_replace('/\/$/', '', $dest);
 		if (!empty($dest)) $dest .= '/';
@@ -21,8 +23,6 @@ if (!function_exists('copyDir')) {
 				new RecursiveDirectoryIterator($src, FilesystemIterator::SKIP_DOTS),
 				RecursiveIteratorIterator::LEAVES_ONLY
 			);
-
-			$result = false;
 
 			foreach ($resouces as $resouce) {
 				if ($resouce->isDir()) continue;
@@ -46,23 +46,24 @@ if (!function_exists('copyDir')) {
 				if (!file_exists($dirPath)) mkdir($dirPath, 0777, true);
 
 				if (copy($srcPath, $outPath)) {
-					$result = true;
-					if (isset($results)) $results[] = [
+					$results[] = [
 						'path'    => $outRelativePath,
 						'success' => true
 					];
 				} else {
-					if (isset($results)) $results[] = [
+					$results[] = [
 						'path'    => $outRelativePath,
 						'success' => false
 					];
 				}
+
+				unset($dirPath);
 			}
 
-			return $result;
+			return $results;
 		} catch (Exception $e) {
 			throw $e;
-			return false;
+			return [];
 		}
 	}
 }

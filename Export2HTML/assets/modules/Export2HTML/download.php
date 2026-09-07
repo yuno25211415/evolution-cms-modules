@@ -5,75 +5,23 @@
 
 if (!isset($_GET['dl'])) exit;
 
-$id     = $_GET['dl'];
-$tmpDir = $moduleDir.'tmp/'.$id;
+$archiveFilePath = $moduleDir.'archives/'.$_GET['dl'].$archiveExt;
 
-if (!file_exists($tmpDir)) exit;
+if (!file_exists($archiveFilePath)) exit;
 
-$tmpFile = tempnam(sys_get_temp_dir(), $id);
+$fileSize = filesize($archiveFilePath);
 
-$zip = new ZipArchive();
-$res = $zip->open($tmpFile, ZipArchive::CREATE);
-
-if ($res !== true) exit;
-
-/**
- * ファイルを検索
- * @param string $dir 検索先ディレクトリ
- * @return array ファイル一覧を返す
- */
-function getFiles($dir) {
-	$files = scandir($dir);
-
-	$list = [];
-
-	foreach ($files as $file) {
-		$path = $dir.(!preg_match('/\/$/', $dir) ? '/' : '').$file;
-
-		if (preg_match('/^\.{1,2}$/', $file)) continue;
-
-		$ext = pathinfo($file, PATHINFO_EXTENSION);
-
-		if (is_dir($path)) {
-			$list = array_merge($list, getFiles($path));
-		} else {
-			$list[] = $path;
-		}
-	}
-
-	return $list;
-}
-
-$files = getFiles($tmpDir);
-
-$resultData = [];
-
-foreach ($files as $path) {
-	$addPath = preg_replace('/^'.str_replace(['\\', '.', '/'], ['/', '\\.', '\\/'], $tmpDir).'/', '', $path);
-	$addPath = preg_replace('/^\//', '', $addPath);
-
-	$zip->addFile($path, $addPath);
-
-	$resultData[] = $addPath;
-}
-
-$zip->close();
-
-$filesize = filesize($tmpFile);
-
-if ($filesize > 0) {
-	$zipFileName = $id.'.zip';
+if ($fileSize > 0) {
+	$fileName = basename($archiveFilePath);
 	mb_http_output('pass');
 	header('Pragma: public');
-	header('Content-Type: application/zip; name="'.$zipFileName.'"');
+	header('Content-Type: application/zip; name="'.$fileName.'"');
 	header('Content-Transfer-Encoding: Binary');
-	header('Content-Length: '.$filesize);
-	header('Content-Disposition: attachment; filename="'.$zipFileName.'"');
+	header('Content-Length: '.$fileSize);
+	header('Content-Disposition: attachment; filename="'.$fileName.'"');
 	ob_end_clean();
-	readfile($tmpFile);
+	readfile($archiveFilePath);
 }
-
-unlink($tmpFile);
 
 exit;
 ?>

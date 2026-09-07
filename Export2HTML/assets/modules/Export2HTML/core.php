@@ -1,6 +1,9 @@
 <?php
 $moduleDir = str_replace('\\', '/', dirname(__FILE__)).'/';
 
+$moduleName = 'HTMLへ書き出し';
+$archiveExt = '.zip';
+
 // HTMLへ出力
 if (isset($_GET['mode'])) {
 	require_once $moduleDir.'export.php';
@@ -19,7 +22,7 @@ if (isset($_GET['list'])) {
 	exit;
 }
 
-$docIds = evo()->getChildIds(0);
+if ($optExportTree == '有効') $docIds = evo()->getChildIds(0);
 
 function createTreeHTML($docIds) {
 	$html = '';
@@ -46,7 +49,7 @@ function createTreeHTML($docIds) {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>HTMLへ書き出し</title>
+	<title><?php echo $moduleName; ?></title>
 	<style>
 		body {
 			margin: 20px;
@@ -284,19 +287,23 @@ function createTreeHTML($docIds) {
 
 			ul {
 				display: inline-grid;
-				grid-template-columns: 1fr auto;
-				gap: 10px 20px;
+				grid-template-columns: 1fr auto auto;
+				gap: 10px 30px;
 				margin: 0;
 				padding: 0;
 
 				li {
 					display: grid;
 					grid-template-columns: subgrid;
-					grid-column: span 2;
+					grid-column: span 3;
 					align-items: center;
 
 					p {
 						margin: 0;
+
+						&.size {
+							text-align: right;
+						}
 					}
 				}
 			}
@@ -318,6 +325,11 @@ function createTreeHTML($docIds) {
 
 				let dlId = -1;
 
+				const strings = {
+					exportMessage: '書き出し中です。そのままでしばらくお待ちください。',
+					downloadMessage: 'ダウンロード中です。そのままでしばらくお待ちください。'
+				};
+
 				/**
 				 * 書き出した内容の一覧を更新
 				 */
@@ -329,33 +341,50 @@ function createTreeHTML($docIds) {
 					const url = new URL(location.href);
 					url.searchParams.set('list', 1);
 
-					fetch(url.toString()).then(res => res.json()).then(data => {
+					fetch(url.toString()).then(res => res.json()).then(list => {
 						exportListElem.innerHTML = '';
 
-						if (data.length) {
-							data.sort((a, b) =>  a < b ? 1 : (a > b ? -1 : 0));
+						if (list.length) {
+							list.sort((a, b) =>  a < b ? 1 : (a > b ? -1 : 0));
 
 							const listElem = document.createElement('ul');
 							const datetime = new Date();
 
-							data.forEach(dirName => {
-								const itemElem = document.createElement('li');
-								const dateElem = document.createElement('p');
-								const dlBtnElem = document.createElement('button');
+							list.forEach(data => {
+								const itemElem   = document.createElement('li');
+								const dateElem   = document.createElement('p');
+								const sizeElem   = document.createElement('p');
+								const dlBtnElem  = document.createElement('button');
+								const delBtnElem = document.createElement('button');
 
-								datetime.setTime(Number(dirName + '000'));
+								datetime.setTime(Number(data.id + '000'));
 
+								dateElem.classList.add('datetime');
 								dateElem.textContent = toDate(datetime);
 
+								sizeElem.classList.add('size');
+								sizeElem.textContent = byteFormat(data.size);
+
 								dlBtnElem.setAttribute('type', 'button');
-								dlBtnElem.value = dirName;
+								dlBtnElem.value = data.id;
 								dlBtnElem.textContent = 'ダウンロード';
 
 								dlBtnElem.addEventListener('click', event => {
-									 execDownload(event.target.value);
+									execDownload(event.target.value);
+								});
+
+								delBtnElem.setAttribute('type', 'button');
+								delBtnElem.value = data.id;
+								delBtnElem.textContent = '削除';
+
+								dlBtnElem.addEventListener('click', event => {
+									if (confirm(toDate(event.target.value) + 'のデータを削除します。よろしいですか？')) {
+										execDelete(event.target.value);
+									}
 								});
 
 								itemElem.appendChild(dateElem);
+								itemElem.appendChild(sizeElem);
 								itemElem.appendChild(dlBtnElem);
 								listElem.appendChild(itemElem);
 							});
@@ -369,6 +398,11 @@ function createTreeHTML($docIds) {
 					});
 				};
 
+				/**
+				 * Dateオブジェクトから書式変換
+				 * @param {Date} dateObj 変換元のDateオブジェクト
+				 * @returns {string} 書式変換された文字列を返す
+				 */
 				const toDate = dateObj => {
 					let dateYear    = dateObj.getFullYear();
 					let dateMonth   = dateObj.getMonth() + 1;
@@ -376,7 +410,6 @@ function createTreeHTML($docIds) {
 					let timeHour    = dateObj.getHours();
 					let timeMinutes = dateObj.getMinutes();
 					let timeSeconds = dateObj.getSeconds();
-					let result      = '';
 
 					// if (dateMonth < 10)   dateMonth   = '0' + dateMonth;
 					// if (dateDay < 10)     dateDay     = '0' + dateDay;
@@ -384,18 +417,57 @@ function createTreeHTML($docIds) {
 					if (timeMinutes < 10) timeMinutes = '0' + timeMinutes;
 					if (timeSeconds < 10) timeSeconds = '0' + timeSeconds;
 
-					result  = dateYear + '年' + dateMonth + '月' + dateDay + '日' + ' ';
-					result += timeHour + '時' + timeMinutes + '分' + timeSeconds + '秒';
-
-					return result;
+					return `${dateYear}年${dateMonth}月${dateDay}日 ${timeHour}時${timeMinutes}分${timeSeconds}秒`;
 				};
 
+				/**
+				 * バイト書式変換
+				 * @param {number} number 適用する数値
+				 * @param {number} [point=0] 小数点の桁数
+				 * @param {number} [com=1024] 1KBあたりのバイト数
+				 * @return {string} 書式化された値を返す
+				 */
+				const byteFormat = (number, point = 0, com = 1024) => {
+					if (typeof number === 'undefined') throw '適用する数値が指定されていません。';
+					if (!String(number).match(/^[0-9][0-9\.]+?/)) throw '適用する数値に誤りがあります。';
+
+					const bytes  = Number(number);
+					const suffix = ['Byte', 'KB', 'MB', 'GB', 'TB', 'PB', 'ZB', 'YB'];
+					const target = Math.floor(Math.log(bytes) / Math.log(com));
+
+					return (bytes / Math.pow(com, Math.floor(target))).toFixed(point) + ' ' + suffix[target];
+				};
+
+				/**
+				 * 秒を時分秒に変換
+				 * @param {number} time 秒
+				 * @returns {string} 変換された時間を返す
+				 */
+				const timeToFormat = time => {
+					const hour   = ('0' + Math.floor(time % (60 * 60 * 24) / (60 * 60))).slice(-2); // 時
+					const minute = ('0' + Math.floor(time % (60 * 60) / 60)).slice(-2); // 分
+					const second = ('0' + Math.floor(time % 60)).slice(-2); // 秒
+
+					return `${hour}:${minute}:${second}`;
+				};
+
+				/**
+				 * ダウンロードを実行
+				 * @param {number} target ダウンロードする対象のID
+				 */
 				const execDownload = target => {
+					switchProcessing('start', 'download');
+
 					const url = new URL(location.href);
 
 					url.searchParams.set('dl', target);
 
 					return fetch(url.toString()).then(res => res.blob()).then(blob => {
+						if (blob.size === 0) {
+							alert('データが存在しないか、書き出しに失敗している可能性があります。\n必要に応じてシステム管理者へお問い合わせください。');
+							return false;
+						}
+
 						const pattern     = /^.*name="([^"]+)".*$/;
 						const contentType = blob.type;
 						const filename    = contentType.match(pattern) ? contentType.replace(pattern, '$1') : '';
@@ -405,8 +477,28 @@ function createTreeHTML($docIds) {
 						anchorElem.download = filename ? filename : target + '.zip';
 						anchorElem.click();
 
+						switchProcessing('end');
+
 						return true;
 					});
+				};
+
+				/**
+				 * 削除を実行
+				 * @param {number} target 削除する対象のID
+				 */
+				const execDelete = target => {
+
+				};
+
+				const switchProcessing = (mode, type) => {
+					if (mode === 'start') {
+						processingElem.classList.remove('hide');
+						processingElem.querySelector('.message').textContent = type === 'export' ? strings.exportMessage : strings.downloadMessage;
+					} else {
+						processingElem.classList.add('hide');
+						processingElem.querySelector('.message').textContent = '';
+					}
 				};
 
 				modeFieldElems.forEach(elem => {
@@ -468,7 +560,7 @@ function createTreeHTML($docIds) {
 
 						dlId = -1;
 						exportBtnElem.disabled = true;
-						processingElem.classList.remove('hide');
+						switchProcessing('start', 'export');
 
 						modeFieldElems.forEach(elem => {
 							if (elem.checked) url.searchParams.set('mode', elem.value);
@@ -517,7 +609,7 @@ function createTreeHTML($docIds) {
 
 						fetch(url.toString()).then(res => res.json()).then(res => {
 							exportBtnElem.disabled = false;
-							processingElem.classList.add('hide');
+							switchProcessing('end');
 
 							if (res.error) {
 								alert(res.message);
@@ -526,7 +618,10 @@ function createTreeHTML($docIds) {
 
 								reloadExplortList();
 
-								if (confirm('HTMLへの書き出しが完了しました。ダウンロードしますか？')) {
+								// 処理時間
+								const elapsedTime = timeToFormat(res.elapsedTime);
+
+								if (confirm(`HTMLへの書き出しが完了しました。ダウンロードしますか？\n\n処理時間: ${elapsedTime}`)) {
 									execDownload(dlId);
 								}
 							}
@@ -550,7 +645,7 @@ function createTreeHTML($docIds) {
 	</script>
 </head>
 <body>
-	<h1>HTMLへ書き出し</h1>
+	<h1><?php echo $moduleName; ?></h1>
 
 	<section>
 		<h2>グローバル設定</h2>
@@ -561,6 +656,14 @@ function createTreeHTML($docIds) {
 					<td><?php echo evo()->getConfig('make_folders') ? 'みなす' : 'みなさない'; ?><br>
 						<ul class="notes">
 							<li>※ グローバル設定の「フレンドリーURL」にある「ディレクトリ表現」の内容</li>
+						</ul>
+					</td>
+				</tr>
+				<tr>
+					<th>ファイルの拡張子</th>
+					<td><?php echo evo()->getConfig('friendly_url_suffix'); ?><br>
+						<ul class="notes">
+							<li>※ グローバル設定の「フレンドリーURL」にある「サフィックス」の内容</li>
 						</ul>
 					</td>
 				</tr>
@@ -620,7 +723,7 @@ function createTreeHTML($docIds) {
 	</section>
 
 	<div class="processing hide">
-		<p>書き出し中です。そのままでしばらくお待ちください。</p>
+		<p class="message">書き出し中です。そのままでしばらくお待ちください。</p>
 		<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48" height="48" viewBox="0 0 128 128" xml:space="preserve">
 			<g>
 				<path fill-rule="evenodd" clip-rule="evenodd" fill-opacity="0.37" d="M117.6,89.2L95.6,76.5c-0.6,1.5-1.3,3-2.1,4.5
